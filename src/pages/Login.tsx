@@ -1,4 +1,5 @@
 import { useState } from "react";
+import axios from "axios";
 import api from "../api/axios";
 import { setToken } from "../utils/token";
 import { useNavigate } from "react-router-dom";
@@ -14,13 +15,20 @@ type LoginResponse = {
     token: string;
 };
 
+type ErrorResponse = {
+    message?: string;
+    errors?: string[];
+};
+
 function Login() {
     const [email, setEmail] = useState<string>("");
     const [password, setPassword] = useState<string>("");
+    const [errors, setErrors] = useState<string[]>([]);
     const navigate = useNavigate();
 
     const handleLogin = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
         event.preventDefault();
+        setErrors([]);
 
         try {
             const requestBody: LoginRequest = {
@@ -37,7 +45,23 @@ function Login() {
 
             // redirect after login
             navigate("/dashboard");
-        } catch (error) {
+        } catch (error: unknown) {
+            if (axios.isAxiosError<ErrorResponse>(error)) {
+                const responseErrors = error.response?.data?.errors?.filter(Boolean) ?? [];
+                const responseMessage = error.response?.data?.message;
+
+                if (responseErrors.length > 0) {
+                    setErrors(responseErrors);
+                    return;
+                }
+
+                if (responseMessage) {
+                    setErrors([responseMessage]);
+                    return;
+                }
+            }
+
+            setErrors(["Login failed. Please try again."]);
             console.error("Login failed", error);
         }
     };
@@ -80,6 +104,14 @@ function Login() {
                     <a className="login-forgot-link" href="#">
                         Forgot Password?
                     </a>
+
+                    {errors.length > 0 ? (
+                        <div className="login-error" role="alert" aria-live="polite">
+                            {errors.map((message) => (
+                                <p key={message}>{message}</p>
+                            ))}
+                        </div>
+                    ) : null}
 
                     <button className="login-submit-btn" type="submit">
                         Login

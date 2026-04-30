@@ -1,13 +1,14 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import "./Dashboard.css";
 import { removeToken } from "../utils/token";
 
-type UserRole = "Admin" | "User" | "Manager";
+type UserRole = "Admin" | "User";
 type UserStatus = "Active" | "Inactive";
 
 type DashboardUser = {
-  id: number;
+  id: string;
   name: string;
   handle: string;
   email: string;
@@ -16,64 +17,56 @@ type DashboardUser = {
   avatarGradient: string;
 };
 
-const users: DashboardUser[] = [
-  {
-    id: 1,
-    name: "John Doe",
-    handle: "johudoe@example.com",
-    email: "johndoe@example.com",
-    role: "Admin",
-    status: "Active",
-    avatarGradient: "linear-gradient(135deg, #d7dce8 0%, #9aa8c4 100%)",
-  },
-  {
-    id: 2,
-    name: "Jane Smith",
-    handle: "janesmith@example.com",
-    email: "janesmith@example.com",
-    role: "User",
-    status: "Active",
-    avatarGradient: "linear-gradient(135deg, #e7d8da 0%, #af7681 100%)",
-  },
-  {
-    id: 3,
-    name: "Michael Johnson",
-    handle: "michael@example.com",
-    email: "michael@example.com",
-    role: "Manager",
-    status: "Inactive",
-    avatarGradient: "linear-gradient(135deg, #d6dadf 0%, #6c7b8e 100%)",
-  },
-  {
-    id: 4,
-    name: "Emily Davis",
-    handle: "emilydavis@example.com",
-    email: "emilydavis@example.com",
-    role: "User",
-    status: "Active",
-    avatarGradient: "linear-gradient(135deg, #ead6cf 0%, #b47c6e 100%)",
-  },
-  {
-    id: 5,
-    name: "David Brown",
-    handle: "davidbrown@example.com",
-    email: "davidbrown@example.com",
-    role: "User",
-    status: "Active",
-    avatarGradient: "linear-gradient(135deg, #d9dce1 0%, #8a95a8 100%)",
-  },
-];
+type BackendUserRole = "ADMIN" | "USER";
+type BackendUserStatus = "ACTIVE" | "INACTIVE";
+
+type UserProfileResponse = {
+  firstName: string | null;
+  lastName: string | null;
+};
+
+type UserResponse = {
+  id: string;
+  email: string;
+  role: BackendUserRole;
+  status: BackendUserStatus;
+  profile: UserProfileResponse | null;
+};
+
+type PageResponse<T> = {
+  content: T[];
+};
 
 const roleClassName: Record<UserRole, string> = {
   Admin: "dashboard-badge dashboard-badge-role-admin",
   User: "dashboard-badge dashboard-badge-role-user",
-  Manager: "dashboard-badge dashboard-badge-role-manager",
 };
 
 const statusClassName: Record<UserStatus, string> = {
   Active: "dashboard-badge dashboard-badge-status-active",
   Inactive: "dashboard-badge dashboard-badge-status-inactive",
 };
+
+const avatarGradients = [
+  "linear-gradient(135deg, #d7dce8 0%, #9aa8c4 100%)",
+  "linear-gradient(135deg, #e7d8da 0%, #af7681 100%)",
+  "linear-gradient(135deg, #d6dadf 0%, #6c7b8e 100%)",
+  "linear-gradient(135deg, #ead6cf 0%, #b47c6e 100%)",
+  "linear-gradient(135deg, #d9dce1 0%, #8a95a8 100%)",
+];
+
+function mapRole(role: BackendUserRole): UserRole {
+  return role === "ADMIN" ? "Admin" : "User";
+}
+
+function mapStatus(status: BackendUserStatus): UserStatus {
+  return status === "ACTIVE" ? "Active" : "Inactive";
+}
+
+function buildDisplayName(profile: UserProfileResponse | null, email: string): string {
+  const fullName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim();
+  return fullName || email;
+}
 
 function BrandMark() {
   return (
@@ -201,6 +194,51 @@ function ChevronIcon({ direction = "right" }: { direction?: "left" | "right" }) 
 
 function Dashboard() {
   const navigate = useNavigate();
+  const [users, setUsers] = useState<DashboardUser[]>([]);
+  const [isLoadingUsers, setIsLoadingUsers] = useState<boolean>(true);
+  const [usersError, setUsersError] = useState<string>("");
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadUsers = async (): Promise<void> => {
+      setIsLoadingUsers(true);
+      setUsersError("");
+
+      try {
+        const response = await api.get<PageResponse<UserResponse>>("/users");
+        const dashboardUsers = response.data.content.map((user, index) => ({
+          id: user.id,
+          name: buildDisplayName(user.profile, user.email),
+          handle: user.email,
+          email: user.email,
+          role: mapRole(user.role),
+          status: mapStatus(user.status),
+          avatarGradient: avatarGradients[index % avatarGradients.length],
+        }));
+
+        if (isMounted) {
+          setUsers(dashboardUsers);
+        }
+      } catch (error) {
+        console.error("Fetching users failed", error);
+
+        if (isMounted) {
+          setUsersError("Failed to load users.");
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingUsers(false);
+        }
+      }
+    };
+
+    void loadUsers();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const handleLogout = async (): Promise<void> => {
     try {
@@ -318,6 +356,24 @@ function Dashboard() {
                   </tr>
                 </thead>
                 <tbody>
+                  {isLoadingUsers ? (
+                    <tr>
+                      <td colSpan={5}>Loading users...</td>
+                    </tr>
+                  ) : null}
+
+                  {!isLoadingUsers && usersError ? (
+                    <tr>
+                      <td colSpan={5}>{usersError}</td>
+                    </tr>
+                  ) : null}
+
+                  {!isLoadingUsers && !usersError && users.length === 0 ? (
+                    <tr>
+                      <td colSpan={5}>No users found.</td>
+                    </tr>
+                  ) : null}
+
                   {users.map((user) => (
                     <tr key={user.id}>
                       <td>
@@ -361,7 +417,7 @@ function Dashboard() {
             </div>
 
             <div className="dashboard-table-footer">
-              <p>Showing 5 out of 42 users</p>
+              <p>Showing {users.length} users</p>
 
               <div className="dashboard-pagination">
                 <button className="dashboard-pagination-button" type="button" aria-label="Previous page">

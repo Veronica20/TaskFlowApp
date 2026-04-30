@@ -8,6 +8,7 @@ import {setToken} from "../utils/token";
 type RegisterRequest = {
   email: string;
   password: string;
+  confirmPassword: string;
 };
 
 type RegisterResponse = {
@@ -20,7 +21,6 @@ type ErrorResponse = {
 };
 
 function Register() {
-  const [fullName, setFullName] = useState<string>("");
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [confirmPassword, setConfirmPassword] = useState<string>("");
@@ -41,6 +41,7 @@ function Register() {
       const requestBody: RegisterRequest = {
         email,
         password,
+        confirmPassword,
       };
 
       const res = await api.post<RegisterResponse>(
@@ -84,18 +85,6 @@ function Register() {
         <h1 className="register-title">Register for TaskFlow</h1>
 
         <form className="register-form" onSubmit={handleRegister}>
-          <label className="register-input-row" htmlFor="fullName">
-            <span className="register-input-icon">U</span>
-            <input
-              id="fullName"
-              type="text"
-              placeholder="Full Name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-            />
-          </label>
-
           <label className="register-input-row" htmlFor="email">
             <span className="register-input-icon">@</span>
             <input
