@@ -1,132 +1,135 @@
 import { useState } from "react";
 import axios from "axios";
+import { Link, useNavigate } from "react-router-dom";
+import "./Login.css";
 import api from "../api/axios";
 import { setToken } from "../utils/token";
-import { useNavigate } from "react-router-dom";
-import "./Login.css";
 
-// 🔹 Define request/response types
 type LoginRequest = {
-    email: string;
-    password: string;
+  email: string;
+  password: string;
 };
 
 type LoginResponse = {
-    token: string;
+  token: string;
 };
 
 type ErrorResponse = {
-    message?: string;
-    errors?: string[];
+  message?: string;
+  errors?: string[];
 };
 
+function getLoginErrors(error: unknown): string[] {
+  if (!axios.isAxiosError<ErrorResponse>(error)) {
+    return ["Login failed. Please try again."];
+  }
+
+  const responseErrors = error.response?.data?.errors?.filter(Boolean) ?? [];
+  if (responseErrors.length > 0) {
+    return responseErrors;
+  }
+
+  const responseMessage = error.response?.data?.message;
+  if (responseMessage) {
+    return [responseMessage];
+  }
+
+  return ["Login failed. Please try again."];
+}
+
 function Login() {
-    const [email, setEmail] = useState<string>("");
-    const [password, setPassword] = useState<string>("");
-    const [errors, setErrors] = useState<string[]>([]);
-    const navigate = useNavigate();
+  const [email, setEmail] = useState<string>("");
+  const [password, setPassword] = useState<string>("");
+  const [errors, setErrors] = useState<string[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const navigate = useNavigate();
 
-    const handleLogin = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
-        event.preventDefault();
-        setErrors([]);
+  const handleLogin = async (event: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    setErrors([]);
+    setIsSubmitting(true);
 
-        try {
-            const requestBody: LoginRequest = {
-                email,
-                password,
-            };
+    try {
+      const requestBody: LoginRequest = {
+        email: email.trim(),
+        password,
+      };
 
-            const res = await api.post<LoginResponse>(
-                "/auth/login",
-                requestBody
-            );
+      const response = await api.post<LoginResponse>("/auth/login", requestBody);
 
-            setToken(res.data.token);
+      setToken(response.data.token);
+      navigate("/dashboard");
+    } catch (error: unknown) {
+      setErrors(getLoginErrors(error));
+      console.error("Login failed", error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-            // redirect after login
-            navigate("/dashboard");
-        } catch (error: unknown) {
-            if (axios.isAxiosError<ErrorResponse>(error)) {
-                const responseErrors = error.response?.data?.errors?.filter(Boolean) ?? [];
-                const responseMessage = error.response?.data?.message;
+  return (
+    <main className="login-page">
+      <section className="login-card">
+        <div className="login-brand" aria-hidden="true">
+          <span className="login-brand-icon" />
+          <span className="login-brand-text">TaskFlow</span>
+        </div>
 
-                if (responseErrors.length > 0) {
-                    setErrors(responseErrors);
-                    return;
-                }
+        <h1 className="login-title">Login to TaskFlow</h1>
 
-                if (responseMessage) {
-                    setErrors([responseMessage]);
-                    return;
-                }
-            }
+        <form className="login-form" onSubmit={handleLogin}>
+          <label className="login-input-row" htmlFor="email">
+            <span className="login-input-icon">@</span>
+            <input
+              id="email"
+              type="email"
+              placeholder="Email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              required
+            />
+          </label>
 
-            setErrors(["Login failed. Please try again."]);
-            console.error("Login failed", error);
-        }
-    };
+          <label className="login-input-row" htmlFor="password">
+            <span className="login-input-icon">*</span>
+            <input
+              id="password"
+              type="password"
+              placeholder="Password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password"
+              required
+            />
+          </label>
 
-    return (
-        <main className="login-page">
-            <section className="login-card">
-                <div className="login-brand" aria-hidden="true">
-                    <span className="login-brand-icon"/>
-                    <span className="login-brand-text">TaskFlow</span>
-                </div>
+          <a className="login-forgot-link" href="#">
+            Forgot Password?
+          </a>
 
-                <h1 className="login-title">Login to TaskFlow</h1>
+          {errors.length > 0 ? (
+            <div className="login-error" role="alert" aria-live="polite">
+              {errors.map((message) => (
+                <p key={message}>{message}</p>
+              ))}
+            </div>
+          ) : null}
 
-                <form className="login-form" onSubmit={handleLogin}>
-                    <label className="login-input-row" htmlFor="email">
-                        <span className="login-input-icon">@</span>
-                        <input
-                            id="email"
-                            type="email"
-                            placeholder="Email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            required
-                        />
-                    </label>
+          <button className="login-submit-btn" type="submit" disabled={isSubmitting}>
+            {isSubmitting ? "Logging in..." : "Login"}
+          </button>
+        </form>
 
-                    <label className="login-input-row" htmlFor="password">
-                        <span className="login-input-icon">*</span>
-                        <input
-                            id="password"
-                            type="password"
-                            placeholder="Password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            required
-                        />
-                    </label>
-
-                    <a className="login-forgot-link" href="#">
-                        Forgot Password?
-                    </a>
-
-                    {errors.length > 0 ? (
-                        <div className="login-error" role="alert" aria-live="polite">
-                            {errors.map((message) => (
-                                <p key={message}>{message}</p>
-                            ))}
-                        </div>
-                    ) : null}
-
-                    <button className="login-submit-btn" type="submit">
-                        Login
-                    </button>
-                </form>
-
-                <p className="login-signup-row">
-                    Don&apos;t have an account?{" "}
-                    <a className="login-signup-link" href="/register">
-                        Sign Up
-                    </a>
-                </p>
-            </section>
-        </main>
-    );
+        <p className="login-signup-row">
+          Don&apos;t have an account?{" "}
+          <Link className="login-signup-link" to="/register">
+            Sign Up
+          </Link>
+        </p>
+      </section>
+    </main>
+  );
 }
 
 export default Login;

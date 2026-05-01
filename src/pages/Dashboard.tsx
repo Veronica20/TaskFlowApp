@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import "./Dashboard.css";
-import { removeToken } from "../utils/token";
+import { getToken, removeToken } from "../utils/token";
 
 type UserRole = "Admin" | "User";
 type UserStatus = "Active" | "Inactive";
@@ -66,6 +66,29 @@ function mapStatus(status: BackendUserStatus): UserStatus {
 function buildDisplayName(profile: UserProfileResponse | null, email: string): string {
   const fullName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim();
   return fullName || email;
+}
+
+function getCurrentUserEmail(): string | null {
+  const token = getToken();
+  if (!token) {
+    return null;
+  }
+
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) {
+      return null;
+    }
+
+    const normalizedPayload = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const paddedPayload = normalizedPayload.padEnd(Math.ceil(normalizedPayload.length / 4) * 4, "=");
+    const decodedPayload = JSON.parse(atob(paddedPayload)) as { sub?: string };
+
+    return decodedPayload.sub?.trim().toLowerCase() || null;
+  } catch (error) {
+    console.error("Unable to parse token payload", error);
+    return null;
+  }
 }
 
 function BrandMark() {
@@ -197,6 +220,8 @@ function Dashboard() {
   const [users, setUsers] = useState<DashboardUser[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState<boolean>(true);
   const [usersError, setUsersError] = useState<string>("");
+  const [userToDelete, setUserToDelete] = useState<DashboardUser | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState<boolean>(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -207,7 +232,12 @@ function Dashboard() {
 
       try {
         const response = await api.get<PageResponse<UserResponse>>("/users");
-        const dashboardUsers = response.data.content.map((user, index) => ({
+        const currentUserEmail = getCurrentUserEmail();
+        const visibleUsers = currentUserEmail
+          ? response.data.content.filter((user) => user.email.trim().toLowerCase() !== currentUserEmail)
+          : response.data.content;
+
+        const dashboardUsers = visibleUsers.map((user, index) => ({
           id: user.id,
           name: buildDisplayName(user.profile, user.email),
           handle: user.email,
@@ -248,6 +278,34 @@ function Dashboard() {
     } finally {
       removeToken();
       navigate("/login");
+    }
+  };
+
+  const openDeleteModal = (user: DashboardUser): void => {
+    setUserToDelete(user);
+  };
+
+  const closeDeleteModal = (): void => {
+    setUserToDelete(null);
+  };
+
+  const handleDeleteUser = async (): Promise<void> => {
+    if (!userToDelete) {
+      return;
+    }
+
+    setIsDeletingUser(true);
+    setUsersError("");
+
+    try {
+      await api.delete(`/users/${encodeURIComponent(userToDelete.id)}`);
+      setUsers((currentUsers) => currentUsers.filter((user) => user.id !== userToDelete.id));
+      setUserToDelete(null);
+    } catch (error) {
+      console.error("Deleting user failed", error);
+      setUsersError("Failed to delete user.");
+    } finally {
+      setIsDeletingUser(false);
     }
   };
 
@@ -404,7 +462,11 @@ function Dashboard() {
                             <EditIcon />
                             <span>Edit</span>
                           </button>
-                          <button className="dashboard-action-button dashboard-action-button-delete" type="button">
+                          <button
+                            className="dashboard-action-button dashboard-action-button-delete"
+                            type="button"
+                            onClick={() => openDeleteModal(user)}
+                          >
                             <TrashIcon />
                             <span>Delete</span>
                           </button>
@@ -456,6 +518,41 @@ function Dashboard() {
           </div>
           <span className="dashboard-footer-separator">Task Flow</span>
         </footer>
+
+        {userToDelete ? (
+          <div className="dashboard-modal-backdrop" role="presentation" onClick={closeDeleteModal}>
+            <div
+              className="dashboard-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="dashboard-delete-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <h2 className="dashboard-modal-title" id="dashboard-delete-title">
+                Do you want delete the user?
+              </h2>
+              <p className="dashboard-modal-copy">{userToDelete.name}</p>
+              <div className="dashboard-modal-actions">
+                <button
+                  className="dashboard-modal-button dashboard-modal-button-secondary"
+                  type="button"
+                  onClick={closeDeleteModal}
+                  disabled={isDeletingUser}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="dashboard-modal-button dashboard-modal-button-danger"
+                  type="button"
+                  onClick={handleDeleteUser}
+                  disabled={isDeletingUser}
+                >
+                  {isDeletingUser ? "Deleting..." : "Delete"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </section>
     </main>
   );
