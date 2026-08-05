@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import "./Dashboard.css";
+import AddUserModal from "./AddUserModal";
 import { getToken, removeToken } from "../utils/token";
 
 type UserRole = "Admin" | "User";
@@ -13,7 +14,12 @@ type DashboardUser = {
   handle: string;
   email: string;
   role: UserRole;
+  backendRole: BackendUserRole;
   status: UserStatus;
+  backendStatus: BackendUserStatus;
+  profile: UserProfileResponse | null;
+  addresses: UserAddressResponse[];
+  preferences: UserPreferencesResponse | null;
   avatarGradient: string;
 };
 
@@ -23,6 +29,22 @@ type BackendUserStatus = "ACTIVE" | "INACTIVE";
 type UserProfileResponse = {
   firstName: string | null;
   lastName: string | null;
+  birthDate?: string | null;
+  phoneNumber?: string | null;
+};
+
+type UserAddressResponse = {
+  country: string;
+  city: string;
+  street: string;
+  zipCode: string;
+  primary: boolean;
+};
+
+type UserPreferencesResponse = {
+  emailNotifications: boolean;
+  smsNotifications: boolean;
+  language: "EN" | "HY" | "RU";
 };
 
 type UserResponse = {
@@ -31,6 +53,8 @@ type UserResponse = {
   role: BackendUserRole;
   status: BackendUserStatus;
   profile: UserProfileResponse | null;
+  addresses?: UserAddressResponse[];
+  preferences?: UserPreferencesResponse | null;
 };
 
 type PageResponse<T> = {
@@ -66,6 +90,23 @@ function mapStatus(status: BackendUserStatus): UserStatus {
 function buildDisplayName(profile: UserProfileResponse | null, email: string): string {
   const fullName = [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim();
   return fullName || email;
+}
+
+function mapUserResponseToDashboardUser(user: UserResponse, index: number): DashboardUser {
+  return {
+    id: user.id,
+    name: buildDisplayName(user.profile, user.email),
+    handle: user.email,
+    email: user.email,
+    role: mapRole(user.role),
+    backendRole: user.role,
+    status: mapStatus(user.status),
+    backendStatus: user.status,
+    profile: user.profile,
+    addresses: user.addresses ?? [],
+    preferences: user.preferences ?? null,
+    avatarGradient: avatarGradients[index % avatarGradients.length],
+  };
 }
 
 function getCurrentUserEmail(): string | null {
@@ -222,6 +263,8 @@ function Dashboard() {
   const [usersError, setUsersError] = useState<string>("");
   const [userToDelete, setUserToDelete] = useState<DashboardUser | null>(null);
   const [isDeletingUser, setIsDeletingUser] = useState<boolean>(false);
+  const [isAddUserModalOpen, setIsAddUserModalOpen] = useState<boolean>(false);
+  const [userToEdit, setUserToEdit] = useState<DashboardUser | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -237,15 +280,7 @@ function Dashboard() {
           ? response.data.content.filter((user) => user.email.trim().toLowerCase() !== currentUserEmail)
           : response.data.content;
 
-        const dashboardUsers = visibleUsers.map((user, index) => ({
-          id: user.id,
-          name: buildDisplayName(user.profile, user.email),
-          handle: user.email,
-          email: user.email,
-          role: mapRole(user.role),
-          status: mapStatus(user.status),
-          avatarGradient: avatarGradients[index % avatarGradients.length],
-        }));
+        const dashboardUsers = visibleUsers.map(mapUserResponseToDashboardUser);
 
         if (isMounted) {
           setUsers(dashboardUsers);
@@ -289,6 +324,33 @@ function Dashboard() {
     setUserToDelete(null);
   };
 
+  const openAddUserModal = (): void => {
+    setUserToEdit(null);
+    setIsAddUserModalOpen(true);
+  };
+
+  const closeAddUserModal = (): void => {
+    setIsAddUserModalOpen(false);
+    setUserToEdit(null);
+  };
+
+  const openEditUserModal = (user: DashboardUser): void => {
+    setUserToEdit(user);
+    setIsAddUserModalOpen(true);
+  };
+
+  const handleUserCreated = (createdUser: UserResponse): void => {
+    setUsers((currentUsers) => [...currentUsers, mapUserResponseToDashboardUser(createdUser, currentUsers.length)]);
+  };
+
+  const handleUserUpdated = (updatedUser: UserResponse): void => {
+    setUsers((currentUsers) =>
+      currentUsers.map((user, index) =>
+        user.id === updatedUser.id ? mapUserResponseToDashboardUser(updatedUser, index) : user,
+      ),
+    );
+  };
+
   const handleDeleteUser = async (): Promise<void> => {
     if (!userToDelete) {
       return;
@@ -308,6 +370,8 @@ function Dashboard() {
       setIsDeletingUser(false);
     }
   };
+
+  const paginationPages = users.length === 0 ? [1] : [1, 2, 3, 4, 5];
 
   return (
     <main className="dashboard-page">
@@ -381,7 +445,7 @@ function Dashboard() {
 
         <section className="dashboard-card">
           <div className="dashboard-toolbar">
-            <button className="dashboard-primary-button" type="button">
+            <button className="dashboard-primary-button" type="button" onClick={openAddUserModal}>
               <PlusIcon />
               <span>Add User</span>
             </button>
@@ -458,7 +522,11 @@ function Dashboard() {
                       </td>
                       <td>
                         <div className="dashboard-actions">
-                          <button className="dashboard-action-button dashboard-action-button-edit" type="button">
+                          <button
+                            className="dashboard-action-button dashboard-action-button-edit"
+                            type="button"
+                            onClick={() => openEditUserModal(user)}
+                          >
                             <EditIcon />
                             <span>Edit</span>
                           </button>
@@ -485,25 +553,16 @@ function Dashboard() {
                 <button className="dashboard-pagination-button" type="button" aria-label="Previous page">
                   <ChevronIcon direction="left" />
                 </button>
-                <button className="dashboard-pagination-button dashboard-pagination-button-active" type="button">
-                  1
-                </button>
-                <button className="dashboard-pagination-button" type="button">
-                  2
-                </button>
-                <button className="dashboard-pagination-button" type="button">
-                  3
-                </button>
-                <button className="dashboard-pagination-button" type="button">
-                  4
-                </button>
-                <button className="dashboard-pagination-button" type="button">
-                  5
-                </button>
+                {paginationPages.map((page) => (
+                  <button
+                    className={`dashboard-pagination-button${page === 1 ? " dashboard-pagination-button-active" : ""}`}
+                    type="button"
+                    key={page}
+                  >
+                    {page}
+                  </button>
+                ))}
                 <button className="dashboard-pagination-button" type="button" aria-label="Next page">
-                  <ChevronIcon />
-                </button>
-                <button className="dashboard-pagination-button" type="button" aria-label="Last page">
                   <ChevronIcon />
                 </button>
               </div>
@@ -553,6 +612,27 @@ function Dashboard() {
             </div>
           </div>
         ) : null}
+
+        <AddUserModal
+          key={userToEdit ? `edit-${userToEdit.id}` : "add-user"}
+          isOpen={isAddUserModalOpen}
+          onClose={closeAddUserModal}
+          onUserCreated={handleUserCreated}
+          onUserUpdated={handleUserUpdated}
+          initialUser={
+            userToEdit
+              ? {
+                  id: userToEdit.id,
+                  email: userToEdit.email,
+                  role: userToEdit.backendRole,
+                  status: userToEdit.backendStatus,
+                  profile: userToEdit.profile,
+                  addresses: userToEdit.addresses,
+                  preferences: userToEdit.preferences,
+                }
+              : null
+          }
+        />
       </section>
     </main>
   );
